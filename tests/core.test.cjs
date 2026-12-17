@@ -226,6 +226,31 @@ test("missing permission, changed set and cancellation during authorization fail
   await assert.rejects(rec.start((await rec.list()).token));
   assert(!rec.active);
 });
+test("denied screen access keeps history and requires fresh confirmation after a grant", async (t) => {
+  let granted = false;
+  const calls = [];
+  const rec = setup(t, (mode) => {
+    calls.push(mode);
+    if (mode === "authorize" && !granted)
+      throw Object.assign(Error("Access denied"), { code: 3 });
+    return mode === "capture" ? frames : displays;
+  });
+  const old = rec.vault.add(record, picture);
+  const { token } = await rec.list();
+  await assert.rejects(rec.start(token), { code: 3 });
+  assert.equal(rec.pending, null);
+  assert.equal(rec.active, false);
+  assert.equal(rec.vault.items.size, 1);
+  granted = true;
+  assert.equal(await rec.start(token), false);
+  assert.deepEqual(calls, ["list", "authorize"]);
+  assert(await rec.start((await rec.list()).token));
+  clearTimeout(rec.timer);
+  await rec.tick(rec.epoch);
+  rec.pause(true);
+  assert.equal(rec.vault.items.size, 3);
+  assert.equal(rec.vault.detail(old).image, picture.toString("base64"));
+});
 test("both screens have searchable pixels at the same time and session, with per-display hashes", async (t) => {
   let call = 0;
   const rec = await recorder(t, (req) => {

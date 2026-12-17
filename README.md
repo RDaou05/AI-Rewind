@@ -15,6 +15,10 @@ Requires an Apple Silicon Mac running macOS 14.2 or newer. The application takes
 
 Upgrading from 1.0 preserves the existing storage format. The updated ad hoc signature may trigger a macOS Keychain authorization prompt. Keep your original history and key files together. No security setting changes are part of the build or tests.
 
+### If macOS asks again after an update
+
+An enabled Screen Recording entry can still refer to a previous [ad hoc signature](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If recording fails after an update, quit with **⌘Q**. In **System Settings → Privacy & Security → Screen & System Audio Recording**, select the old AIRewind entry and remove it with **−**. Use **+** to add the exact app you plan to open, then enable it. Launch that copy directly from Finder and confirm the displays again. If access is managed by your organization, contact your administrator. Leave the Keychain item and history files in place.
+
 ## Record all displays
 
 **Everything visible on every active screen can be saved**, including private browsing, authentication prompts, notifications, and previously viewed history. Only record content you are authorized to retain. Pause before opening anything sensitive. There is no automatic app or sensitive-word blocklist in all-display mode. Any explicit exclusions saved in Settings still apply, subject to OCR accuracy.
@@ -29,6 +33,12 @@ Upgrading from 1.0 preserves the existing storage format. The updated ad hoc sig
 - Delete individual moments or sessions in the timeline. **Settings** can delete a period or all history, skip screens containing custom OCR terms, and change capture and storage limits. Each display's image is separate. Delete the whole session or period to remove both screens together.
 
 This release targets Apple Silicon macOS. There is no Windows or Intel Mac binary.
+
+## Ask about recent activity
+
+Ask “Which app was I using most recently?” or “What was my most recent AI prompt to Codex?” The assistant checks newer matches first and links to the saved screen. It uses the bundled local model and text from recorded screens. It has no connection to Codex, browser databases or chat history files.
+
+The menu bar can show which app was active. It cannot establish when a process launched. A visible chat may be an old thread that you reopened. Rewind labels possible requests when the speaker is unclear. Check the linked screen to verify the text and context. A prompt that disappeared between samples may be absent from history.
 
 ## Build locally
 

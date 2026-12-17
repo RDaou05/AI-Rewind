@@ -1,6 +1,7 @@
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const { terms } = require("./vault.cjs");
+const { recall } = require("./recall.cjs");
 class Jobs {
   constructor(root) {
     this.root = root;
@@ -52,6 +53,11 @@ class Jobs {
         JSON.stringify(data),
         action === "authorize" ? 120000 : 30000,
       ),
+    );
+  }
+  async readMenu(image) {
+    return JSON.parse(
+      await this.run("read-menu", "capture", ["read-menu"], image),
     );
   }
   infer(name, input, threads) {
@@ -156,8 +162,18 @@ const clean = (s) =>
     .replace(/[\x00-\x1f]+/g, " ");
 async function answer(vault, jobs, question, filters) {
   const f = interpret(question, filters);
+  const recent = await recall(vault, jobs, question, f);
+  if (recent) return recent;
+  const chronological =
+    /\b(?:latest|most recent(?:ly)?|last (?!monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
+      question,
+    );
+  if (chronological)
+    f.q = f.q.replace(/\b(?:latest|most|recent|recently|last)\b/g, "").trim();
   const vector = f.q ? await jobs.embed(f.q, "question") : null;
-  const rows = sample(vault.find(f, vector, true), !f.q);
+  const matches = vault.find(f, vector, true);
+  if (chronological) matches.sort((a, b) => b.at - a.at);
+  const rows = sample(matches, !chronological && !f.q);
   const refs = rows.map(({ id, at, title, app }) => ({ id, at, title, app }));
   if (!refs.length)
     return {
@@ -209,6 +225,15 @@ ${clean(question)} /no_think<|im_end|>
   const unsupportedNumber = (reply.match(/\b\d{3,}\b/g) || []).some(
     (n) => !evidence.includes(n),
   );
+  if (
+    /^(?:I (?:don['’]t know|can(?:not|['’]t) (?:tell|determine))|unknown)\b/i.test(
+      reply,
+    )
+  )
+    return {
+      text: "I found related snapshots, but the visible text didn’t establish the answer. Check the linked moments below.",
+      refs,
+    };
   if (!reply || badReference || unsupportedNumber)
     return {
       text: "I couldn’t verify an answer. Check these matching moments.",

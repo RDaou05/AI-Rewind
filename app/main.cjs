@@ -58,7 +58,8 @@ function show(section) {
 }
 function invalidate() {
   revision++;
-  for (const name of ["question", "ask", "query"]) jobs.cancel(name);
+  for (const name of ["question", "ask", "query", "read-menu"])
+    jobs.cancel(name);
 }
 function update(change) {
   if (quitting) return;
@@ -216,6 +217,7 @@ async function action(name, value) {
       return result;
     }
     case "cancel":
+      jobs.cancel("read-menu");
       jobs.cancel("question");
       jobs.cancel("ask");
       return;
@@ -433,7 +435,8 @@ app.on("before-quit", () => {
   quitting = true;
   rec?.pause(true);
   jobs?.stop();
-  globalShortcut.unregisterAll();
+  // A second instance quits before Electron is ready and owns no shortcut.
+  if (shortcut && app.isReady()) globalShortcut.unregister(hotkey);
   lamp?.destroy();
 });
 app.once("will-quit", () => vault?.close());

@@ -1,6 +1,13 @@
 // Uses the production main process with a synthetic source. No desktop pixels
 // or window lists are accessed. The harness is never included in packages.
 const { app, BrowserWindow, dialog, powerMonitor } = require("electron");
+// An installed copy may own the real emergency stop shortcut. Never
+// unregister or intercept it from the isolated synthetic test instance.
+if (process.env.REWIND_TEST_SHORTCUT === "mock") {
+  const { globalShortcut } = require("electron");
+  globalShortcut.register = () => true;
+  globalShortcut.unregister = () => {};
+}
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -47,7 +54,11 @@ Jobs.prototype.capture = async function (mode, req) {
     throw Error("Unexpected capture");
   return [
     { ...sample, id: "10" },
-    { ...sample, id: "22", text: "Ocean waves" },
+    {
+      ...sample,
+      id: "22",
+      text: "Safari File Edit View\nOcean waves\nCodex\nYou: Fix the empty CSV export\nAssistant: Done",
+    },
   ];
 };
 powerMonitor.getSystemIdleTime = () => 0;
@@ -198,6 +209,21 @@ async function run() {
   await click("[data-nav=bookmarks]");
   await wait(".moment");
   await click("[data-nav=ask]");
+  for (const [question, expected] of [
+    ["What was my most recent AI prompt to codex", "Fix the empty CSV export"],
+    ["what was my most recently opened app", "Safari"],
+  ]) {
+    await evaluate(
+      'document.querySelector("#question").value=' + JSON.stringify(question),
+    );
+    await click("#send");
+    await wait(".ref");
+    assert(
+      (
+        await evaluate('document.querySelector(".answer").textContent')
+      ).includes(expected),
+    );
+  }
   await evaluate(
     'document.querySelector("#question").value="What year is the Orchard Report?"',
   );

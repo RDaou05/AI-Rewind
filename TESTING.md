@@ -6,12 +6,15 @@ These checks used synthetic content on an eight-core Apple Silicon Mac with 16 G
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | 21 tests covering all-display consent, stale consent, changed display sets, per-screen exclusions, rollback of multi-display batches, encrypted persistence, tag failures, swapped images, unavailable keys, literal and phrase queries, Unicode, filters, deletion, retention, stale search hits, policy, cancellation, permission failures, missing vectors, time parsing, missing evidence and answer checks |
+| `npm test` | 30 tests covering all-display consent, stale consent, changed display sets, per-screen exclusions, rollback of multi-display batches, encrypted persistence, tag failures, swapped images, unavailable keys, literal and phrase queries, Unicode, filters, deletion, retention, stale search hits, policy, cancellation, permission failures, missing vectors, time parsing, missing evidence and answer checks |
+| `node tests/recall-model.cjs` | Verify a synthetic chat and re-read a generated JPEG menu using the native helper, encrypted in-memory vault and bundled Qwen model |
 | `npm run smoke` | Electron main, preload, sandbox, renderer, Keychain wrapping, private temporary profile, generated OCR fixture, approval and cancellation, floating indicator, pause, resume, stop, two-screen timeline, keyword and semantic search, bookmarks, Qwen answer, citation navigation, deletion, settings, blocked outbound fetch |
 | `bash scripts/display-test.sh` | Exercise the native collection loop with two generated screens, different OCR results, a change on just one display, and simulated disconnection. On macOS 14.4+, also construct ScreenCaptureKit filters for the current-process display inventory |
 | `node tests/benchmark.cjs` | Generate a sample image, OCR and duplicate check, CPU embeddings, insert 1,000 synthetic rows, reopen, search, ask a question over five sources, remove everything |
 | `npm run dist` | Input digests, compilation, explicit staging, Electron fuses, ad hoc signature verification, local path check, disk image integrity and checksum generation |
 | `ISOLATED_SMOKE=1 bash scripts/check-bundle.sh` | Package inventory, signature, helper names, fuses, native display detection, embedded app code and packaged models in the existing Electron test runtime |
+
+Version 1.1.1 tests include recency ordering, duplicate startup, denied access followed by fresh consent, user and assistant attribution, invented model quotes, missing evidence, deletion and filters. The Electron test exercises both recent questions through the renderer. Set `REWIND_TEST_SHORTCUT=mock` for the synthetic test when an existing production copy owns the emergency stop shortcut. This only affects the test harness.
 
 Version 1.1.0 detected two active displays and built two ScreenCaptureKit filters. The native test uses generated images in place of physical monitor contents. The Electron test exercises the real confirmation panel with a synthetic display list, permission response and frames. Its optional preview images are confined to ignored `build/`. The isolated package test runs the release ASAR and helpers under the local Electron test runtime in a temporary profile, so the ad hoc application does not need to request access to an existing Keychain item during verification.
 

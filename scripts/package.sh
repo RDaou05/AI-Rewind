@@ -9,7 +9,7 @@ trap 'rm -rf "$stage"' EXIT
 src="$stage/source"
 engine="$stage/engine"
 mkdir -p "$src/app/ui" "$engine/licenses" dist
-cp app/{jobs,lamp,main,policy,preload,recorder,vault}.cjs "$src/app/"
+cp app/{jobs,lamp,main,policy,preload,recall,recorder,vault}.cjs "$src/app/"
 cp app/ui/{index.html,lamp.html,style.css,view.js,icons.js,first.svg,mark.svg,dm-sans.woff2,newsreader.woff2,trayTemplate.png,trayTemplate@2x.png} "$src/app/ui/"
 node -e 'const {name,version,main,productName,description}=require("./package.json");process.stdout.write(JSON.stringify({name,version,main,productName:productName.replaceAll(" ",""),description}))' > "$src/package.json"
 cp build/{capture,infer,qwen.gguf,minilm.gguf} "$engine/"

@@ -57,6 +57,22 @@ func fingerprint(_ image: CGImage) -> Data {
     return Data(bytes)
 }
 
+// Read the visible menu bar from the same pixels, without querying other apps.
+func menuText(_ image: CGImage) -> String {
+    let band = CGRect(x: 0, y: 0, width: min(image.width, 1200),
+                      height: min(72, max(32, image.height / 30)))
+    guard let strip = image.cropping(to: band) else { return "" }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    request.preferBackgroundProcessing = true
+    do { try VNImageRequestHandler(cgImage: strip).perform([request]) }
+    catch { return "" }
+    return (request.results ?? []).filter { $0.boundingBox.midY > 0.4 }
+        .sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+        .compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+}
+
 func process(_ image: CGImage, quality: Double, previous: String?) throws -> [String: String] {
     let hash = fingerprint(image)
     if let previous, let other = Data(base64Encoded: previous), other.count == hash.count,
@@ -66,7 +82,9 @@ func process(_ image: CGImage, quality: Double, previous: String?) throws -> [St
     request.usesLanguageCorrection = false
     request.preferBackgroundProcessing = true
     try VNImageRequestHandler(cgImage: image).perform([request])
-    let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    let body = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    let menu = menuText(image)
+    let text = menu.isEmpty ? body : menu + "\n" + body
     let data = NSMutableData()
     guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { exit(4) }
     CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
@@ -139,6 +157,11 @@ func fixture(_ text: String) -> CGImage {
                 try output(sample)
             case "list":
                 try output(try activeDisplays())
+            case "read-menu":
+                let data = FileHandle.standardInput.readDataToEndOfFile()
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { exit(4) }
+                try output(menuText(image))
             case "authorize":
                 guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { exit(3) }
                 try output(try activeDisplays())

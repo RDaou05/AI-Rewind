@@ -186,7 +186,7 @@ async function picker() {
         $("choices").textContent = error.message.includes(
           "Screen & System Audio",
         )
-          ? "macOS Screen Recording access is required. If access is restricted, contact your administrator."
+          ? "Recording is off. In System Settings → Privacy & Security → Screen & System Audio Recording, allow this copy of AI Rewind. If an older copy is already enabled, remove its entry and add this app with +. Quit with ⌘Q, reopen the same copy and start a new session."
           : "Could not start. Close this panel and check the connected displays again.";
       }
     };
@@ -508,7 +508,7 @@ function intro() {
     "<h2>What would you like to recall?</h2><p>Search across your saved moments in plain language. Your question stays on this Mac.</p></div>";
   for (const example of [
     "What did I work on today?",
-    "Find the error I saw yesterday",
+    "Which app was I using most recently?",
     "Summarize my activity this afternoon",
   ]) {
     const btn = document.createElement("button");

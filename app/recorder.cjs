@@ -63,7 +63,14 @@ class Recorder {
     )
       return false;
     request.starting = true;
-    const actual = await this.jobs.capture("authorize");
+    let actual;
+    try {
+      actual = await this.jobs.capture("authorize");
+    } catch (error) {
+      // A later permission grant must never revive an unsuccessful request.
+      if (this.pending === request) this.pending = null;
+      throw error;
+    }
     if (
       this.pending !== request ||
       this.sources.length ||
