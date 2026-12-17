@@ -2,6 +2,6 @@
 <plist version="1.0"><dict>
 <key>LSMinimumSystemVersion</key><string>14.2</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSScreenCaptureUsageDescription</key><string>Save searchable snapshots of the windows you explicitly approve on this Mac.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Save searchable snapshots of all connected displays on this Mac only after you start recording.</string>
 <key>NSAppSleepDisabled</key><false/>
 </dict></plist>

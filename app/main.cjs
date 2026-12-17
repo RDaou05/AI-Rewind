@@ -79,7 +79,7 @@ function update(change) {
           ? "Pause recording"
           : rec.sources.length
             ? "Resume recording"
-            : "Choose windows…",
+            : "Record all displays…",
         click: () =>
           rec.active
             ? rec.pause()
@@ -164,13 +164,14 @@ async function action(name, value) {
       return;
     case "state":
       return state();
-    case "windows":
+    case "displays":
       return rec.list();
     case "clearChoices":
-      rec.choices = [];
+      rec.clearChoices();
       return;
     case "start":
-      if (!shortcut || lamp.isDestroyed() || !rec.start(value)) throw Error();
+      if (!shortcut || lamp.isDestroyed() || !(await rec.start(value)))
+        throw Error();
       return state();
     case "resume":
       resume();
@@ -328,9 +329,9 @@ async function boot() {
   const area = screen.getPrimaryDisplay().workArea;
   lamp = restrictedWindow(
     {
-      width: 188,
+      width: 304,
       height: 40,
-      x: area.x + area.width - 208,
+      x: area.x + area.width - 324,
       y: area.y + 18,
       frame: false,
       alwaysOnTop: true,
@@ -354,6 +355,16 @@ async function boot() {
       win.hide();
     }
   });
+  for (const event of ["display-added", "display-removed"])
+    screen.on(event, () => {
+      if (rec.sources.length || rec.pending)
+        rec.pause(true, "Displays changed · start a new session");
+      const work = screen.getPrimaryDisplay().workArea;
+      lamp.setPosition(work.x + work.width - 324, work.y + 18);
+    });
+  ipcMain.on("stop-now", (e) => {
+    if (e.sender === lamp.webContents) rec.pause(true);
+  });
   ipcMain.on("pause-now", (e) => {
     if (e.sender === lamp.webContents) rec.pause();
   });
@@ -369,7 +380,7 @@ async function boot() {
       return await action(name, value);
     } catch (error) {
       throw Error(
-        name === "windows"
+        name === "start" && error.code === 3
           ? "Allow Screen & System Audio Recording in System Settings → Privacy & Security, then reopen AI Rewind."
           : "Operation unavailable. Check access or storage and try again.",
       );

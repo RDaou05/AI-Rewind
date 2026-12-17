@@ -2,9 +2,14 @@
 set -euo pipefail
 [[ "$(uname -sm)" = "Darwin arm64" ]] || { echo "Requires Apple Silicon macOS"; exit 1; }
 mkdir -p build
-node node_modules/electron/install.js
+if [[ "${OFFLINE_BUILD:-0}" == 1 ]]; then
+  test -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+else
+  node node_modules/electron/install.js
+fi
 fetch_verified(){
   if [[ ! -f "build/$1" ]]; then
+    if [[ "${OFFLINE_BUILD:-0}" == 1 ]]; then echo "Missing cached file $1"; exit 1; fi
     curl -fLsS --retry 3 "$2" -o "build/$1.part"
     mv "build/$1.part" "build/$1"
   fi

@@ -1,6 +1,9 @@
 const { ipcRenderer } = require("electron");
 window.addEventListener("DOMContentLoaded", () => {
   document
-    .querySelector("button")
+    .getElementById("stop")
+    .addEventListener("click", () => ipcRenderer.send("stop-now"));
+  document
+    .getElementById("pause")
     .addEventListener("click", () => ipcRenderer.send("pause-now"));
 });

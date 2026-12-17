@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 const actions = [
   "state",
   "ready",
-  "windows",
+  "displays",
   "clearChoices",
   "start",
   "resume",

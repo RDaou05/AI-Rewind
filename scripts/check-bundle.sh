@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-bundle="${1:-dist/AIRewind-darwin-arm64/AIRewind.app}"
+version="$(node -p "require('./package.json').version")"
+bundle="${1:-dist/$version/AIRewind-darwin-arm64/AIRewind.app}"
 resources="$bundle/Contents/Resources"
 codesign --verify --deep --strict "$bundle"
 name="$(plutil -extract CFBundleName raw "$bundle/Contents/Info.plist")"
@@ -8,6 +9,11 @@ test -x "$bundle/Contents/Frameworks/$name Helper.app/Contents/MacOS/$name Helpe
 test -x "$bundle/Contents/Frameworks/$name Helper (Renderer).app/Contents/MacOS/$name Helper (Renderer)"
 node_modules/.bin/asar list "$resources/app.asar"
 node_modules/.bin/electron-fuses read --app "$bundle"
+"$resources/engine/capture" list | node -e 'const d=JSON.parse(require("fs").readFileSync(0)); if(!d.length) process.exit(1);console.log("Detected displays:",d.length)'
+if [[ "${ISOLATED_SMOKE:-0}" == 1 ]]; then
+  REWIND_TEST_RESOURCES="$(cd "$resources" && pwd)" npm run smoke
+  exit
+fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 for pass in 1 2; do

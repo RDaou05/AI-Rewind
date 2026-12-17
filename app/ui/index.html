@@ -62,7 +62,7 @@
         <div id="filters" hidden>
           <label>From<input type="datetime-local" id="from" /></label>
           <label>Through<input type="datetime-local" id="to" /></label>
-          <label>Application<select id="apps"></select></label>
+          <label>Source<select id="apps"></select></label>
           <label>Session<select id="sessions"></select></label>
           <button id="reset">Reset</button>
         </div>
@@ -103,8 +103,8 @@
           <form id="preferences">
             <h2>Recording</h2>
             <p>
-              Only selected foreground windows are eligible. Locking or sleeping
-              ends the session. Recording waits after two minutes of inactivity.
+              Recording covers all connected displays. Locking or sleeping ends
+              the session. Recording waits after two minutes of inactivity.
             </p>
             <div class="pair">
               <label
@@ -128,7 +128,7 @@
               battery power</label
             >
             <label
-              >Additional exclusions<textarea
+              >Skip screens containing these words<textarea
                 name="exclude"
                 rows="2"
                 maxlength="1000"
@@ -136,9 +136,8 @@
               ></textarea>
             </label>
             <p>
-              Separate terms with commas. Matches in app names, titles or
-              recognized text are skipped. OCR can miss sensitive details.
-              Browsers and password managers are excluded.
+              Separate terms with commas. A match in recognized text skips that
+              display for the current snapshot. OCR can miss sensitive details.
             </p>
             <h2>Storage and local AI</h2>
             <div class="pair">
@@ -192,19 +191,24 @@
         </div>
       </section>
     </main>
-    <dialog id="picker">
+    <dialog id="picker" aria-labelledby="scope">
       <button class="icon close" aria-label="Close" id="close">
         <i data-icon="x"></i>
       </button>
-      <h2>Choose windows</h2>
+      <h2 id="scope">Record all displays?</h2>
       <p>
-        Approve individual document or code windows for this session. Only the
-        front window is sampled, while its title and owner match.
+        Rewind takes a snapshot of each screen about every
+        <span id="interval"></span> seconds. Images and searchable text stay on
+        this Mac.
       </p>
-      <div id="choices"></div>
+      <div id="choices" aria-live="polite"></div>
       <p>
-        Use only authorized windows without sensitive material. Automated
-        exclusions can miss content. Browsers are unavailable.
+        <strong>Everything visible can be saved.</strong> This includes private
+        tabs, notifications, passwords and open history. Pause before viewing
+        anything sensitive.
+      </p>
+      <p id="exclusions" hidden>
+        Your custom OCR exclusions still apply. They can miss text.
       </p>
       <div class="actions">
         <small>⌘ ⇧ F8 &nbsp; Stop anytime</small

@@ -31,14 +31,19 @@
       font: inherit;
       cursor: pointer;
       background: none;
-      margin-left: auto;
+      margin-left: 0;
       padding: 12px;
       -webkit-app-region: no-drag;
+    }
+    #pause {
+      margin-left: auto;
     }
     button:hover {
       background: #485755;
     }
   </style>
   <i></i
-  >Recording<button aria-label="Pause recording">Ⅱ &nbsp;Pause</button>
+  ><span>Recording all screens</span
+  ><button id="pause">Ⅱ Pause</button
+  ><button id="stop">■ Stop</button>
 </html>

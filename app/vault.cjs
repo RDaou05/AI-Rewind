@@ -162,6 +162,23 @@ class Vault {
     this.cache(id, lastInsertRowid, data, image.length, info.length);
     return id;
   }
+  // Commit a sampling interval together, including the in-memory FTS index.
+  addBatch(entries) {
+    const ids = [];
+    const bytes = this.bytes;
+    this.db.exec("BEGIN");
+    try {
+      for (const { data, picture } of entries)
+        ids.push(this.add(data, picture));
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      for (const id of ids) this.items.delete(id);
+      this.bytes = bytes;
+      throw error;
+    }
+    return ids;
+  }
   record(id) {
     const row = this.db.prepare("SELECT info FROM moments WHERE id=?").get(id);
     if (row) return JSON.parse(open(this.key, id, row.info));

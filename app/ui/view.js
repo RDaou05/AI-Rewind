@@ -91,7 +91,7 @@ function controls(s) {
         (s.active ? icon("pause") + "Pause" : icon("play") + "Resume") +
         '</button><button class="icon red" id="stop" title="End session (⌘ ⇧ F8)" aria-label="End session">' +
         icon("square") +
-        "</button>"
+        "Stop</button>"
       : '<button class="border" id="choose">' +
         icon("plus") +
         "New session</button>");
@@ -143,57 +143,64 @@ document
   .querySelectorAll("[data-nav]")
   .forEach((btn) => (btn.onclick = () => navigate(btn.dataset.nav)));
 async function picker() {
-  if (state.approved.length) return;
+  if (state.approved.length || $("picker").open) return;
   if (!state.shortcut)
     return toast(
       "Stop shortcut ⌘ ⇧ F8 is in use. Free it and restart AI Rewind.",
     );
   $("start").disabled = true;
-  $("choices").textContent = "Checking Screen Recording permission…";
+  $("choices").textContent = "Checking connected displays…";
+  $("exclusions").hidden = !state.config.exclude.trim();
+  $("interval").textContent = state.config.seconds;
   $("picker").showModal();
   try {
-    const choices = await api.windows();
-    if (!$("picker").open) return api.clearChoices();
-    $("choices").innerHTML =
-      choices
-        .map(
-          (s) =>
-            '<label class="check"><input type="checkbox" value="' +
-            Number(s.id) +
-            '"><span><b>' +
-            safe(s.app) +
-            '</b><span class="clip">' +
-            safe(s.title) +
-            "</span></span></label>",
+    const { token, displays } = await api.displays();
+    if (!$("picker").open) return;
+    $("choices").innerHTML = displays
+      .map(
+        (d) =>
+          '<div class="screen">' +
+          icon("monitor") +
+          "<b>" +
+          safe(d.app) +
+          "</b><span>" +
+          safe(d.title) +
+          "</span></div>",
+      )
+      .join("");
+    $("start").textContent =
+      displays.length === 1
+        ? "Start recording"
+        : "Record all " + displays.length + " displays";
+    $("start").disabled = false;
+    $("start").onclick = async () => {
+      $("start").disabled = true;
+      $("start").textContent = "Starting…";
+      try {
+        controls(await api.start(token));
+        $("picker").close();
+        resetFilters();
+        navigate("timeline");
+      } catch (error) {
+        $("start").textContent = "Unable to start";
+        $("choices").textContent = error.message.includes(
+          "Screen & System Audio",
         )
-        .join("") ||
-      "No eligible windows. Open a named document in TextEdit, Preview, Pages, VS Code or another supported editor, then try again.";
+          ? "macOS Screen Recording access is required. If access is restricted, contact your administrator."
+          : "Could not start. Close this panel and check the connected displays again.";
+      }
+    };
   } catch {
     $("choices").textContent =
-      "Allow AI Rewind under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app. If restricted, contact your administrator.";
+      "Could not find available displays. Close this panel and try again.";
   }
 }
-$("choices").onchange = () =>
-  ($("start").disabled = !$("choices").querySelector(":checked"));
 $("close").onclick = () => $("picker").close();
 $("picker").onclose = () => {
   $("choices").replaceChildren();
+  $("start").onclick = null;
+  $("start").textContent = "Start recording";
   api.clearChoices();
-};
-$("start").onclick = async () => {
-  const ids = [...$("choices").querySelectorAll(":checked")].map((el) =>
-    Number(el.value),
-  );
-  $("start").disabled = true;
-  try {
-    controls(await api.start(ids));
-    $("picker").close();
-    resetFilters();
-    navigate("timeline");
-  } catch {
-    $("choices").textContent =
-      "Could not start. Close this panel and choose the windows again.";
-  }
 };
 function options(id, rows, label) {
   const select = $(id),
@@ -223,22 +230,23 @@ function empty() {
       '<img src="first.svg" alt=""><h2>' +
       (active
         ? state.active
-          ? "Ready when you are"
+          ? "Recording all displays"
           : "Session paused"
         : "Start your timeline") +
       "</h2><p>" +
       (active
-        ? safe(state.status) +
-          ". Switch to an approved window to save a moment."
-        : "Choose the windows you want to remember. Rewind saves searchable snapshots while you work.") +
+        ? state.active
+          ? "Snapshots will appear here as your screens change."
+          : "Resume when you’re ready to capture all screens again."
+        : "Save searchable snapshots of every connected display while you work.") +
       "</p>" +
       (active
         ? '<button class="border" id="begin">' +
           (state.active ? icon("pause") + "Pause" : icon("play") + "Resume") +
           "</button>"
         : '<button class="primary" id="begin">' +
-          icon("panels-top-left") +
-          "Choose windows</button>") +
+          icon("monitor") +
+          "Record all displays…</button>") +
       "<small>" +
       icon("lock-keyhole") +
       "Encrypted and stored on this Mac</small>";
@@ -282,7 +290,7 @@ async function refresh(target, keep = false) {
   options(
     "apps",
     result.apps.map((a) => [a, a]),
-    "All apps",
+    "All sources",
   );
   options(
     "sessions",
@@ -384,7 +392,7 @@ async function select(i) {
       '</button><button class="icon red" id="remove" aria-label="Delete moment" title="Delete moment">' +
       icon("trash-2") +
       "</button></div>" +
-      '<div class="viewer"><img id="shot" alt="Saved window" tabindex="0" role="button"><pre id="ocr" hidden></pre></div>' +
+      '<div class="viewer"><img id="shot" alt="Saved screenshot" tabindex="0" role="button"><pre id="ocr" hidden></pre></div>' +
       '<div class="row"><button class="icon" id="older" aria-label="Previous moment">' +
       icon("chevron-left") +
       '</button><input type="range" id="scrub" min="0" aria-label="Scrub moments"><button class="icon" id="newer" aria-label="Next moment">' +
@@ -581,6 +589,10 @@ $("questionBox").onsubmit = async (e) => {
 api.onUpdate((s, change) => {
   if (!state) return;
   const old = state;
+  if (s.status.startsWith("Displays changed") && $("picker").open) {
+    $("picker").close();
+    toast(s.status);
+  }
   controls(s);
   if (change === "purged") {
     clearDetail();

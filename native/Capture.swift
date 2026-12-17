@@ -4,45 +4,45 @@ import Vision
 import ImageIO
 import UniformTypeIdentifiers
 
-struct Source: Codable, Equatable {
-    let id: CGWindowID
-    let pid: pid_t
-    let bundle: String
-    let app: String
-    let title: String
-
-    init?(_ window: SCWindow) {
-        guard let owner = window.owningApplication, window.windowLayer == 0,
-              window.isOnScreen, window.frame.width > 60, window.frame.height > 40,
-              let title = window.title, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        self.id = window.windowID
-        pid = owner.processID
-        bundle = owner.bundleIdentifier
-        app = owner.applicationName
-        self.title = title
-    }
+struct Display: Codable, Equatable {
+    let id: CGDirectDisplayID
+    let width: Int
+    let height: Int
+    let main: Bool
 }
 
 struct Request: Decodable {
-    let sources: [Source]
+    let sources: [Display]
     let quality: Double
     let previous: [String: String]
 }
+
+enum CaptureError: Error { case displaysChanged, unavailable }
 
 func output<T: Encodable>(_ value: T) throws {
     FileHandle.standardOutput.write(try JSONEncoder().encode(value))
 }
 
-func windows() async throws -> [SCWindow] {
-    try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true).windows
+// Enumerating display geometry does not require access to any window or pixels.
+func activeDisplays() throws -> [Display] {
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
+        throw CaptureError.unavailable
+    }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetActiveDisplayList(count, &ids, &count) == .success, count == ids.count else {
+        throw CaptureError.displaysChanged
+    }
+    return ids.filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }
+        .map { id in
+            let mode = CGDisplayCopyDisplayMode(id)
+            return Display(id: id, width: mode?.pixelWidth ?? CGDisplayPixelsWide(id),
+                           height: mode?.pixelHeight ?? CGDisplayPixelsHigh(id), main: id == CGMainDisplayID())
+        }.sorted { a, b in a.main == b.main ? a.id < b.id : a.main }
 }
 
-func foreground(_ source: Source) -> Bool {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == source.pid,
-          let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] else { return false }
-    let first = list.first { $0[kCGWindowLayer as String] as? Int == 0 }
-    return first?[kCGWindowNumber as String] as? CGWindowID == source.id
+func requireSameDisplays(_ expected: [Display], _ actual: [Display]) throws {
+    guard !expected.isEmpty, expected == actual else { throw CaptureError.displaysChanged }
 }
 
 // Compare small luminance maps before doing OCR or JPEG encoding.
@@ -74,59 +74,89 @@ func process(_ image: CGImage, quality: Double, previous: String?) throws -> [St
     return ["image":data.base64EncodedString(), "text":text, "hash":hash.base64EncodedString()]
 }
 
-func snapshot(_ window: SCWindow) async throws -> CGImage {
-    let filter = SCContentFilter(desktopIndependentWindow: window)
+func displayFilter(_ display: SCDisplay) -> SCContentFilter {
+    let filter = SCContentFilter(display: display, excludingWindows: [])
+    filter.includeMenuBar = true
+    return filter
+}
+
+func snapshot(_ display: SCDisplay) async throws -> CGImage {
+    let filter = displayFilter(display)
     let config = SCStreamConfiguration()
-    let scale = min(CGFloat(filter.pointPixelScale), 1920 / max(window.frame.width, window.frame.height))
-    config.width = Int(window.frame.width * scale)
-    config.height = Int(window.frame.height * scale)
-    config.showsCursor = false
-    config.ignoreShadowsSingleWindow = true
-    config.includeChildWindows = false
+    let frame = display.frame
+    let scale = min(CGFloat(filter.pointPixelScale), 2560 / max(frame.width, frame.height))
+    config.width = Int((frame.width * scale).rounded())
+    config.height = Int((frame.height * scale).rounded())
+    config.showsCursor = true
+    config.capturesAudio = false
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+}
+
+// Collect each display before starting OCR, so slow OCR cannot skew the next display's timestamp.
+func collect(_ req: Request, current: () throws -> [Display],
+             grab: (Display) async throws -> CGImage) async throws -> [[String:String]] {
+    try requireSameDisplays(req.sources, current())
+    var images: [(String,CGImage)] = []
+    for source in req.sources {
+        images.append((String(source.id), try await grab(source)))
+    }
+    try requireSameDisplays(req.sources, current())
+    let frames = try images.map { id, image in
+        try autoreleasepool {
+            var result = try process(image, quality: req.quality, previous: req.previous[id])
+            result["id"] = id
+            return result
+        }
+    }
+    try requireSameDisplays(req.sources, current())
+    return frames
+}
+
+func fixture(_ text: String) -> CGImage {
+    let img = NSImage(size: NSSize(width: 960, height: 480))
+    img.lockFocus()
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: 960, height: 480).fill()
+    (text as NSString).draw(at: NSPoint(x: 45,y: 240),
+        withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black])
+    img.unlockFocus()
+    return img.cgImage(forProposedRect: nil, context: nil, hints: nil)!
 }
 
 @main struct Capture {
     @MainActor static func main() async {
         do {
             switch CommandLine.arguments.last {
-            #if TEST_WINDOW
-            case "window-test":
-                guard #available(macOS 14.4, *) else { exit(6) }
-                try await testOwnWindow()
+            #if TEST_DISPLAYS
+            case "display-test":
+                try await testDisplays()
             #endif
             case "selftest":
-                let img = NSImage(size: NSSize(width: 960, height: 480))
-                img.lockFocus()
-                NSColor.white.setFill()
-                NSRect(x: 0, y: 0, width: 960, height: 480).fill()
-                ("ORCHARD REPORT 2026" as NSString).draw(at: NSPoint(x: 45,y: 240),
-                    withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black])
-                img.unlockFocus()
-                let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+                let cg = fixture("ORCHARD REPORT 2026")
                 let sample = try process(cg, quality: 0.7, previous: nil)
                 guard sample["text"]!.contains("ORCHARD"),
                       try process(cg, quality: 0.7, previous: sample["hash"])["skip"] == "unchanged" else { exit(5) }
                 try output(sample)
             case "list":
+                try output(try activeDisplays())
+            case "authorize":
                 guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { exit(3) }
-                try output(try await windows().compactMap(Source.init))
+                try output(try activeDisplays())
             case "capture":
                 guard CGPreflightScreenCaptureAccess() else { exit(3) }
                 let req = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile())
-                guard let source = req.sources.first(where: foreground),
-                      let window = try await windows().first(where: { Source($0) == source }),
-                      foreground(source) else { try output(["skip":"focus"]); return }
-                let image = try await snapshot(window)
-                guard foreground(source), try await windows().contains(where: { Source($0) == source }) else {
-                    try output(["skip":"focus"]); return
+                let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let frames = try await collect(req, current: activeDisplays) { source in
+                    guard let display = available.displays.first(where: { $0.displayID == source.id }) else {
+                        throw CaptureError.displaysChanged
+                    }
+                    return try await snapshot(display)
                 }
-                let key = String(source.id)
-                var result = try process(image, quality: req.quality, previous: req.previous[key])
-                result["id"] = key
-                try output(result)
+                guard CGPreflightScreenCaptureAccess() else { exit(3) }
+                try output(frames)
             default: exit(2)
             }
-        } catch { exit(4) }
+        } catch CaptureError.displaysChanged { exit(6) }
+          catch { exit(4) }
     }
 }

@@ -20,7 +20,7 @@ class Jobs {
         args,
         {
           timeout,
-          maxBuffer: 12 * 1024 * 1024,
+          maxBuffer: (name === "capture" ? 64 : 12) * 1024 * 1024,
           killSignal: "SIGKILL",
           env: {
             PATH: "/usr/bin:/bin",
@@ -50,7 +50,7 @@ class Jobs {
         "capture",
         [action],
         JSON.stringify(data),
-        action === "list" ? 120000 : 20000,
+        action === "authorize" ? 120000 : 30000,
       ),
     );
   }

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { Vault, keyFor, settings, defaults } = require("../app/vault.cjs");
-const { sensitive, eligible, canSample } = require("../app/policy.cjs");
+const { excluded, canSample } = require("../app/policy.cjs");
 const { Recorder } = require("../app/recorder.cjs");
 const { interpret, answer, sample } = require("../app/jobs.cjs");
 const source = {
@@ -143,42 +143,37 @@ test("retention prunes old bookmarks and storage cap drops oldest", (t) => {
   for (const seconds of [0, Infinity, NaN, 1.5, 301])
     assert.throws(() => settings({ ...defaults, seconds }));
 });
-test("allowlist, exclusion phrases, secret markers, idle and heat", () => {
-  assert(eligible(source));
-  assert(!eligible({ ...source, bundle: "com.apple.Safari" }));
-  assert(!eligible({ ...source, bundle: "com.1password.1password" }));
-  assert(!eligible({ ...source, title: "Client .env" }));
-  assert(!eligible({ ...source, title: "Sign in" }));
-  assert(!eligible(source, "notes, ORCHARD"));
-  for (const text of [
-    "1234 5678 9101 1121",
-    "Password",
-    "Banking",
-    "Incognito",
-    "Confidential",
-    "API_KEY",
-  ])
-    assert(sensitive(text));
+const displays = [
+  { id: 11, main: true, width: 1920, height: 1080 },
+  { id: 22, main: false, width: 1440, height: 2560 },
+];
+test("OCR exclusions are explicit and idle and heat suspend capture", () => {
+  assert(!excluded("Login / browser"));
+  assert(excluded("PRIvate project", "notes, private"));
   assert(!canSample(false, 0, "nominal"));
   assert(!canSample(true, 120, "nominal"));
   assert(!canSample(true, 3, "serious"));
   assert(canSample(true, 3, "nominal"));
 });
-function recorder(t, capture, embed = async () => record.vector) {
-  const v = memory(t);
+function setup(t, capture, embed = async () => record.vector) {
   const jobs = { capture, embed, cancel: () => {} };
   const power = {
     getSystemIdleTime: () => 0,
     getCurrentThermalState: () => "nominal",
     isOnBatteryPower: () => false,
   };
-  const rec = new Recorder(v, jobs, power, () => {});
+  const rec = new Recorder(memory(t), jobs, power, () => {});
   t.after(() => rec.pause(true));
-  assert(!rec.active);
-  assert(!rec.start([source.id]));
-  rec.choices = [source];
-  assert(!rec.start([9]));
-  assert(rec.start([source.id]));
+  return rec;
+}
+async function recorder(t, capture, embed) {
+  const rec = setup(
+    t,
+    (mode, req) => (mode === "capture" ? capture(req) : displays),
+    embed,
+  );
+  const { token } = await rec.list();
+  assert(await rec.start(token));
   clearTimeout(rec.timer);
   return rec;
 }
@@ -186,20 +181,119 @@ const frame = {
   id: "11",
   text: record.text,
   image: picture.toString("base64"),
-  hash: "test",
+  hash: "first",
 };
+const other = {
+  ...frame,
+  id: "22",
+  text: "Ocean charts",
+  hash: "second",
+  image: Buffer.from("sea").toString("base64"),
+};
+const frames = [frame, other];
+test("listing displays never records and stale or missing consent fails", async (t) => {
+  const calls = [];
+  const rec = setup(t, (mode) => {
+    calls.push(mode);
+    return displays;
+  });
+  assert(!rec.active);
+  assert(!(await rec.start("bad")));
+  const { token, displays: list } = await rec.list();
+  assert.equal(list.length, 2);
+  assert(!rec.active);
+  assert(!(await rec.start("bad")));
+  rec.clearChoices();
+  assert(!(await rec.start(token)));
+  assert.deepEqual(calls, ["list"]);
+  assert.equal(rec.vault.items.size, 0);
+});
+test("missing permission, changed set and cancellation during authorization fail closed", async (t) => {
+  const rec = setup(t, (mode) => (mode === "list" ? displays : [displays[0]]));
+  assert(!(await rec.start((await rec.list()).token)));
+  assert(!rec.active);
+  let done;
+  rec.jobs.capture = (mode) =>
+    mode === "list" ? displays : new Promise((resolve) => (done = resolve));
+  const started = rec.start((await rec.list()).token);
+  rec.clearChoices();
+  done(displays);
+  assert(!(await started));
+  rec.jobs.capture = (mode) => {
+    if (mode === "list") return displays;
+    throw Error("Denied");
+  };
+  await assert.rejects(rec.start((await rec.list()).token));
+  assert(!rec.active);
+});
+test("both screens have searchable pixels at the same time and session, with per-display hashes", async (t) => {
+  let call = 0;
+  const rec = await recorder(t, (req) => {
+    assert.deepEqual(
+      req.sources.map((d) => d.id),
+      [11, 22],
+    );
+    if (!call++) return frames;
+    assert.deepEqual(req.previous, { 11: "first", 22: "second" });
+    return [
+      { id: "11", skip: "unchanged" },
+      { ...other, text: "Reef survey" },
+    ];
+  });
+  await rec.tick(rec.epoch);
+  clearTimeout(rec.timer);
+  const [a, b] = rec.vault.find();
+  assert.equal(a.at, b.at);
+  assert.equal(a.session, b.session);
+  assert.equal(a.app, "Display 1");
+  assert.equal(b.app, "Display 2");
+  assert.equal(rec.vault.detail(b.id).image, other.image);
+  assert.equal(rec.vault.find({ q: "ocean" })[0].id, b.id);
+  await rec.tick(rec.epoch);
+  assert.equal(rec.vault.items.size, 3);
+  assert.equal(rec.vault.find({ app: "Display 2" }).length, 2);
+});
+test("explicit exclusion skips only the matching display", async (t) => {
+  const rec = await recorder(t, () => frames);
+  rec.vault.config.exclude = "plums";
+  await rec.tick(rec.epoch);
+  assert.deepEqual(
+    rec.vault.find().map((r) => r.app),
+    ["Display 2"],
+  );
+});
+test("duplicate, missing or unknown screen responses stop the session without writes", async (t) => {
+  for (const result of [
+    [frame],
+    [frame, frame],
+    [frame, { ...other, id: "66" }],
+  ]) {
+    const rec = await recorder(t, () => result);
+    await rec.tick(rec.epoch);
+    assert(!rec.active);
+    assert(!rec.sources.length);
+    assert.equal(rec.vault.items.size, 0);
+  }
+});
+test("failed multi-screen batch rolls back both indexes and byte totals", (t) => {
+  const v = memory(t);
+  assert.throws(() =>
+    v.addBatch([
+      { data: record, picture },
+      { data: record, picture: null },
+    ]),
+  );
+  assert.equal(v.db.prepare("select count(*) n from moments").get().n, 0);
+  assert.equal(v.db.prepare("select count(*) n from ram.search").get().n, 0);
+  assert.equal(v.items.size, 0);
+  assert.equal(v.bytes, 0);
+});
 test("pause during asynchronous capture discards late output", async (t) => {
   let done;
-  const rec = recorder(
-    t,
-    () =>
-      new Promise((r) => {
-        done = r;
-      }),
-  );
+  const rec = await recorder(t, () => new Promise((r) => (done = r)));
   const work = rec.tick(rec.epoch);
   rec.pause();
-  done(frame);
+  done(frames);
   await work;
   assert.equal(rec.vault.items.size, 0);
   rec.resume();
@@ -208,15 +302,13 @@ test("pause during asynchronous capture discards late output", async (t) => {
   rec.resume();
   assert(!rec.active);
 });
-test("end during embedding prevents commit", async (t) => {
-  let done;
-  const rec = recorder(
+test("stop while embedding second display prevents both commits", async (t) => {
+  let done,
+    n = 0;
+  const rec = await recorder(
     t,
-    async () => frame,
-    () =>
-      new Promise((r) => {
-        done = r;
-      }),
+    () => frames,
+    () => (n++ ? new Promise((r) => (done = r)) : record.vector),
   );
   const work = rec.tick(rec.epoch);
   await new Promise(setImmediate);
@@ -225,30 +317,21 @@ test("end during embedding prevents commit", async (t) => {
   await work;
   assert.equal(rec.vault.items.size, 0);
 });
-test("unknown, unchanged and sensitive frames never persist", async (t) => {
-  for (const data of [
-    { ...frame, id: "77" },
-    { skip: "unchanged" },
-    { ...frame, text: "private key" },
-  ]) {
-    const rec = recorder(t, async () => data);
+test("revoked permission or unplugged display ends approval", async (t) => {
+  for (const code of [3, 6]) {
+    const rec = await recorder(t, () => {
+      throw Object.assign(Error(), { code });
+    });
     await rec.tick(rec.epoch);
-    assert.equal(rec.vault.items.size, 0);
+    assert(!rec.active);
+    assert.equal(rec.sources.length, 0);
   }
 });
-test("revoked permission ends approval", async (t) => {
-  const rec = recorder(t, async () => {
-    throw Object.assign(Error(), { code: 3 });
-  });
-  await rec.tick(rec.epoch);
-  assert(!rec.active);
-  assert.equal(rec.sources.length, 0);
-});
-test("embedding failure preserves keyword search", async (t) => {
-  const rec = recorder(
+test("failed embedding leaves keyword search available", async (t) => {
+  const rec = await recorder(
     t,
-    async () => frame,
-    async () => {
+    () => frames,
+    () => {
       throw Error();
     },
   );

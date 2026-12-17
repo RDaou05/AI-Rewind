@@ -526,16 +526,22 @@ dialog::backdrop {
   margin-bottom: 18px;
   padding: 10px 0;
 }
-#choices label {
-  margin: 0;
-  padding: 10px;
-  cursor: pointer;
+.screen {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 4px;
+  color: var(--green);
 }
-#choices label:hover {
-  background: #eef2e9;
+.screen span {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 13px;
 }
-#choices span {
-  min-width: 0;
+#picker strong {
+  color: var(--ink);
+  display: block;
+  margin-bottom: 4px;
 }
 #zoom {
   width: 96vw;

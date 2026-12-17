@@ -1,38 +1,77 @@
 const { randomUUID } = require("node:crypto");
-const { eligible, sensitive, canSample } = require("./policy.cjs");
+const { excluded, canSample } = require("./policy.cjs");
+
+function describe(display, i) {
+  return {
+    ...display,
+    app: "Display " + (i + 1),
+    title:
+      (display.main ? "Main · " : "") + display.width + " × " + display.height,
+  };
+}
+function sameDisplays(expected, actual) {
+  return (
+    Array.isArray(actual) &&
+    expected.length > 0 &&
+    expected.length === actual.length &&
+    expected.every((d, i) =>
+      ["id", "main", "width", "height"].every((k) => d[k] === actual[i][k]),
+    )
+  );
+}
 
 class Recorder {
   constructor(vault, jobs, power, notify) {
     Object.assign(this, { vault, jobs, power, notify });
     this.active = false;
     this.sources = [];
-    this.choices = [];
     this.epoch = 0;
     this.previous = {};
     this.status = "Recording off";
   }
-  async list() {
-    const epoch = this.epoch;
-    const results = await this.jobs.capture("list");
-    if (epoch !== this.epoch || this.sources.length) return [];
-    this.choices = results.filter((s) =>
-      eligible(s, this.vault.config.exclude),
-    );
-    return this.choices.map(({ id, title, app }) => ({ id, title, app }));
+  clearChoices() {
+    this.pending = null;
+    this.jobs.cancel("list");
+    this.jobs.cancel("authorize");
   }
-  start(ids) {
-    const list = this.choices.filter(
-      (s) => ids.includes(s.id) && eligible(s, this.vault.config.exclude),
-    );
+  async list() {
+    if (this.sources.length) throw Error("Already recording");
+    this.clearChoices();
+    const token = randomUUID();
+    this.pending = { token };
+    const displays = await this.jobs.capture("list");
     if (
-      !list.length ||
-      list.length !== ids.length ||
+      this.pending?.token !== token ||
+      !displays.length ||
+      new Set(displays.map((d) => d.id)).size !== displays.length
+    )
+      throw Error("No display set");
+    this.pending.displays = displays.map(describe);
+    return {
+      token,
+      displays: this.pending.displays.map(({ app, title }) => ({ app, title })),
+    };
+  }
+  async start(token) {
+    const request = this.pending;
+    if (
+      !request?.displays ||
+      request.token !== token ||
+      request.starting ||
       this.sources.length ||
       this.active
     )
       return false;
-    this.choices = [];
-    this.sources = list;
+    request.starting = true;
+    const actual = await this.jobs.capture("authorize");
+    if (
+      this.pending !== request ||
+      this.sources.length ||
+      !sameDisplays(request.displays, actual)
+    )
+      return false;
+    this.pending = null;
+    this.sources = request.displays;
     this.session = randomUUID();
     this.resume();
     return true;
@@ -40,10 +79,10 @@ class Recorder {
   resume() {
     if (this.active || !this.sources.length) return;
     this.active = true;
-    this.epoch++;
-    this.status = "Waiting for approved window";
+    const epoch = ++this.epoch;
+    this.status = "Recording all displays";
     this.notify();
-    this.timer = setTimeout(() => this.tick(this.epoch), 1200);
+    this.timer = setTimeout(() => this.tick(epoch), 1200);
   }
   pause(end = false, message) {
     this.active = false;
@@ -51,11 +90,10 @@ class Recorder {
     clearTimeout(this.timer);
     this.jobs.cancel("capture");
     this.jobs.cancel("index");
+    this.clearChoices();
     if (end) {
-      this.jobs.cancel("list");
       this.sources = [];
       this.previous = {};
-      this.choices = [];
     }
     this.status = message || (this.sources.length ? "Paused" : "Recording off");
     this.notify();
@@ -77,49 +115,72 @@ class Recorder {
         return;
       }
       const at = Date.now();
-      const frame = await this.jobs.capture("capture", {
+      const frames = await this.jobs.capture("capture", {
         sources: this.sources,
         quality: cfg.quality,
         previous: this.previous,
       });
       if (epoch !== this.epoch || !this.ready()) return;
-      if (frame.skip) {
-        this.status =
-          frame.skip === "focus"
-            ? "Waiting for approved window"
-            : "Recording · no change";
-        return;
-      }
-      const source = this.sources.find((s) => String(s.id) === frame.id);
       if (
-        !eligible(source, cfg.exclude) ||
-        sensitive(frame.text, cfg.exclude)
+        !Array.isArray(frames) ||
+        frames.length !== this.sources.length ||
+        frames.some((f, i) => f.id !== String(this.sources[i].id))
       ) {
-        this.status = "Skipped sensitive content";
+        this.pause(true, "Displays changed · start a new session");
         return;
       }
-      const { app, title } = source;
-      const text = frame.text.slice(0, 16000);
-      let vector = null;
-      try {
-        vector = await this.jobs.embed([app, title, text].join(" "), "index");
-      } catch {}
-      if (epoch !== this.epoch || !this.ready()) return;
-      this.vault.add(
-        { app, title, at, text, vector, session: this.session, star: false },
-        Buffer.from(frame.image, "base64"),
-      );
-      this.previous[frame.id] = frame.hash;
-      const expired = this.vault.purge();
-      changed = expired ? "purged" : "added";
-      this.status = vector ? "Recording" : "Recording · keyword only";
+      const pending = [],
+        hashes = {};
+      let skipped = false;
+      for (const [i, frame] of frames.entries()) {
+        if (frame.skip === "unchanged") continue;
+        const { app, title } = this.sources[i];
+        if (excluded(frame.text, cfg.exclude)) {
+          skipped = true;
+          delete this.previous[frame.id];
+          continue;
+        }
+        const text = frame.text.slice(0, 16000);
+        let vector = null;
+        try {
+          vector = await this.jobs.embed([app, title, text].join(" "), "index");
+        } catch {}
+        if (epoch !== this.epoch || !this.ready()) return;
+        pending.push({
+          data: {
+            app,
+            title,
+            at,
+            text,
+            vector,
+            session: this.session,
+            star: false,
+          },
+          picture: Buffer.from(frame.image, "base64"),
+        });
+        hashes[frame.id] = frame.hash;
+      }
+      if (pending.length) {
+        this.vault.addBatch(pending);
+        Object.assign(this.previous, hashes);
+        changed = this.vault.purge() ? "purged" : "added";
+      }
+      this.status = skipped
+        ? "Skipped an excluded screen"
+        : !pending.length
+          ? "Recording · no change"
+          : pending.some((p) => !p.data.vector)
+            ? "Recording · keyword only"
+            : "Recording all displays";
     } catch (e) {
       if (epoch === this.epoch)
         this.pause(
           true,
           e.code === 3
             ? "Screen Recording access required"
-            : "Capture stopped · check access and storage",
+            : e.code === 6
+              ? "Displays changed · start a new session"
+              : "Capture stopped · check access and storage",
         );
     } finally {
       if (epoch === this.epoch && this.active) {
@@ -133,4 +194,4 @@ class Recorder {
     }
   }
 }
-module.exports = { Recorder };
+module.exports = { Recorder, sameDisplays };

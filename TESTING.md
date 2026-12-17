@@ -6,16 +6,16 @@ These checks used synthetic content on an eight-core Apple Silicon Mac with 16 G
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | 16 tests covering encrypted persistence, tag failures, swapped images, unavailable keys, literal and phrase queries, Unicode, filters, deletion, retention, stale search hits, policy, cancellation, permission failures, missing vectors, time parsing, missing evidence and answer checks |
-| `npm run smoke` | Electron main, preload, sandbox, renderer, Keychain wrapping, private temporary profile, generated OCR fixture, approval, floating indicator, pause, keyword and semantic search, bookmarks, Qwen answer, citation navigation, deletion, settings, blocked outbound fetch |
-| `bash scripts/window-test.sh` | On macOS 14.4+, show a labeled synthetic window, select only that process's own window, check foreground identity, capture it using ScreenCaptureKit, run Vision and verify that a renamed window no longer matches |
+| `npm test` | 21 tests covering all-display consent, stale consent, changed display sets, per-screen exclusions, rollback of multi-display batches, encrypted persistence, tag failures, swapped images, unavailable keys, literal and phrase queries, Unicode, filters, deletion, retention, stale search hits, policy, cancellation, permission failures, missing vectors, time parsing, missing evidence and answer checks |
+| `npm run smoke` | Electron main, preload, sandbox, renderer, Keychain wrapping, private temporary profile, generated OCR fixture, approval and cancellation, floating indicator, pause, resume, stop, two-screen timeline, keyword and semantic search, bookmarks, Qwen answer, citation navigation, deletion, settings, blocked outbound fetch |
+| `bash scripts/display-test.sh` | Exercise the native collection loop with two generated screens, different OCR results, a change on just one display, and simulated disconnection. On macOS 14.4+, also construct ScreenCaptureKit filters for the current-process display inventory |
 | `node tests/benchmark.cjs` | Generate a sample image, OCR and duplicate check, CPU embeddings, insert 1,000 synthetic rows, reopen, search, ask a question over five sources, remove everything |
 | `npm run dist` | Input digests, compilation, explicit staging, Electron fuses, ad hoc signature verification, local path check, disk image integrity and checksum generation |
-| `bash scripts/check-bundle.sh` | Package inventory, signature, fuses, first launch and restart of an isolated profile, empty vault, main-process socket spot check, packaged OCR and MiniLM |
+| `ISOLATED_SMOKE=1 bash scripts/check-bundle.sh` | Package inventory, signature, helper names, fuses, native display detection, embedded app code and packaged models in the existing Electron test runtime |
 
-The smoke test substitutes the picker and frame source, with the rest of the pipeline running locally. The separate native test uses a real window belonging to the test program. The test driver may create UI previews only under ignored `build/`. The bundle check opens the actual app with a temporary user-data directory. A Keychain prompt can occur when launching a differently signed rebuild.
+Version 1.1.0 detected two active displays and built two ScreenCaptureKit filters. The native test uses generated images in place of physical monitor contents. The Electron test exercises the real confirmation panel with a synthetic display list, permission response and frames. Its optional preview images are confined to ignored `build/`. The isolated package test runs the release ASAR and helpers under the local Electron test runtime in a temporary profile, so the ad hoc application does not need to request access to an existing Keychain item during verification.
 
-## Measured examples
+## Measured examples from the 1.0 baseline
 
 | Operation | Observed |
 | --- | ---: |
@@ -35,8 +35,8 @@ The working set sum may double-count shared pages. Peak resident memory includes
 
 ## Remaining validation
 
-- An approved third-party window under a real macOS Screen Recording grant, plus interactive denial, revocation and organizational restrictions, require a consenting device owner. The automated tests do not grant permissions or alter privacy settings.
-- There was no full battery run, sustained 8 GB stress test, packet-level network audit, or independent security review. The network checks cover an attempted renderer fetch and a snapshot of the packaged main process's open sockets.
+- Live pixel capture from real monitors, interactive permission prompts, upgrade access to an existing Keychain item and organizational restrictions remain unverified in 1.1.0. The automated tests do not grant permissions or alter privacy settings.
+- There was no full battery run, sustained 8 GB stress test, packet-level network audit, or independent security review. The 1.1.0 smoke test checks that a renderer fetch is blocked.
 - Only the tested macOS version and CPU are measured. No claim is made about Intel Macs, Windows, or every OS version allowed by the deployment target.
 - A Developer ID distribution certificate and Apple notarization were unavailable. Ad hoc signatures provide local integrity checks. Rebuilding may cause macOS to request fresh Keychain or recording approval.
 

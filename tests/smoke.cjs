@@ -6,7 +6,23 @@ const os = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { Jobs } = require("../app/jobs.cjs");
+const resources = process.env.REWIND_TEST_RESOURCES;
+const appPath = resources
+  ? path.join(resources, "app.asar", "app")
+  : path.resolve(__dirname, "../app");
+const engine = resources
+  ? path.join(resources, "engine")
+  : path.resolve(__dirname, "../build");
+const jobModule = require(path.join(appPath, "jobs.cjs"));
+const { Jobs } = jobModule;
+// When running the release ASAR in the development Electron shell, inject
+// its Resources directory at construction, before model paths are resolved.
+if (resources)
+  jobModule.Jobs = class extends Jobs {
+    constructor() {
+      super(engine);
+    }
+  };
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "rewind-check-"));
 app.setPath("userData", root);
 app.setName("Rewind Test");
@@ -16,18 +32,23 @@ dialog.showErrorBox = (title, message) => {
   process.exitCode = 1;
 };
 dialog.showMessageBox = async () => ({ response: 1 });
-const sample = JSON.parse(execFileSync("build/capture", ["selftest"]));
-const source = {
-  app: "TextEdit",
-  title: "Orchard Report",
-  bundle: "com.apple.TextEdit",
-  pid: 15,
-  id: 10,
-};
-Jobs.prototype.capture = async function (mode) {
-  if (mode === "list")
-    return [source, { ...source, bundle: "com.apple.Safari", id: 22 }];
-  return { ...sample, id: "10" };
+const sample = JSON.parse(
+  execFileSync(path.join(engine, "capture"), ["selftest"]),
+);
+const displays = [
+  { id: 10, width: 1920, height: 1080, main: true },
+  { id: 22, width: 1920, height: 1080, main: false },
+];
+const calls = [];
+Jobs.prototype.capture = async function (mode, req) {
+  calls.push(mode);
+  if (mode === "list" || mode === "authorize") return displays;
+  if (mode !== "capture" || req.sources.length !== 2)
+    throw Error("Unexpected capture");
+  return [
+    { ...sample, id: "10" },
+    { ...sample, id: "22", text: "Ocean waves" },
+  ];
 };
 powerMonitor.getSystemIdleTime = () => 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,22 +114,61 @@ async function run() {
   );
   await shot("first");
   await click("#begin");
-  await wait("#choices input");
+  await wait("#choices .screen");
+  assert.equal(
+    await evaluate('document.querySelectorAll("#choices .screen").length'),
+    2,
+  );
   assert.equal(
     await evaluate('document.querySelectorAll("#choices input").length'),
-    1,
+    0,
   );
-  await click("#choices input");
+  assert.deepEqual(calls, ["list"]);
+  await shot("all-displays");
+  await click("#close");
+  assert.equal(
+    await evaluate("window.rewind.state().then(s=>s.active)"),
+    false,
+  );
+  await click("#begin");
+  await wait("#choices .screen");
   await click("#start");
   await wait("#stop");
   const lamp = BrowserWindow.getAllWindows().find((w) => w !== main);
   assert(lamp.isVisible());
+  assert(
+    await lamp.webContents.executeJavaScript(
+      "document.body.scrollWidth<=innerWidth && document.body.scrollHeight<=innerHeight",
+    ),
+  );
   await wait("#shot");
+  assert.deepEqual(calls, ["list", "list", "authorize", "capture"]);
+  assert.equal(await evaluate("window.rewind.state().then(s=>s.count)"), 2);
   await lamp.webContents.executeJavaScript(
-    'document.querySelector("button").click()',
+    'document.querySelector("#pause").click()',
   );
   await until(() => !lamp.isVisible());
+  await click("#toggle");
+  await until(() => lamp.isVisible());
+  await lamp.webContents.executeJavaScript(
+    'document.querySelector("#stop").click()',
+  );
+  await until(() => !lamp.isVisible());
+  assert.equal(
+    await evaluate("window.rewind.state().then(s=>s.approved.length)"),
+    0,
+  );
   await shot("history");
+  await click("#r1");
+  await until(() =>
+    evaluate(
+      'document.querySelector("#ocr").textContent.includes("Ocean waves")',
+    ),
+  );
+  await click("#r0");
+  await until(() =>
+    evaluate('document.querySelector("#ocr").textContent.includes("ORCHARD")'),
+  );
   await click("#text");
   assert.match(
     await evaluate('document.querySelector("#ocr").textContent'),
@@ -149,7 +209,7 @@ async function run() {
   );
   await click(".ref");
   await wait("#remove");
-  await click("#remove");
+  await click("#removeSession");
   await wait("#begin");
   assert.equal(await evaluate("window.rewind.state().then(s=>s.count)"), 0);
   await click("[data-nav=settings]");
@@ -168,4 +228,4 @@ setTimeout(() => {
   console.error("Smoke timeout");
   app.exit(1);
 }, 60000).unref();
-require("../app/main.cjs");
+require(path.join(appPath, "main.cjs"));

@@ -1,9 +1,9 @@
 {
   "name": "ai-rewind",
   "productName": "AI Rewind",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "A private, searchable timeline of approved Mac windows",
+  "description": "A private, searchable timeline of all your Mac displays",
   "main": "app/main.cjs",
   "scripts": {
     "prepare:local": "bash scripts/prepare.sh",
