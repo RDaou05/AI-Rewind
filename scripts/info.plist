@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSScreenCaptureUsageDescription</key><string>Save searchable snapshots of the windows you explicitly approve on this Mac.</string>
+<key>NSAppSleepDisabled</key><false/>
+</dict></plist>

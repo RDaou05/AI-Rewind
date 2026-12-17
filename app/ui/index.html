@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+    <title>AI Rewind</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="icons.js" defer></script>
+    <script src="view.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><img src="mark.svg" alt="" />AI Rewind</div>
+      <nav>
+        <button data-nav="timeline" class="current">
+          <i data-icon="history"></i>Timeline
+        </button>
+        <button data-nav="bookmarks">
+          <i data-icon="bookmark"></i>Bookmarks
+        </button>
+        <button data-nav="ask"><i data-icon="sparkles"></i>Ask Rewind</button>
+      </nav>
+      <section id="sessionInfo" hidden></section>
+      <section class="storage">
+        <strong><i data-icon="shield-check"></i>Local only</strong>
+        <p id="storage"></p>
+        <progress id="meter" aria-label="Storage used"></progress>
+      </section>
+      <button data-nav="settings"><i data-icon="settings"></i>Settings</button>
+    </aside>
+    <main>
+      <header>
+        <label class="search"
+          ><i data-icon="search"></i
+          ><input
+            type="search"
+            id="search"
+            placeholder="Search your moments"
+            aria-label="Search your moments"
+            maxlength="400"
+          /><kbd>⌘ K</kbd></label
+        >
+        <div id="controls"></div>
+      </header>
+      <section id="history" class="page">
+        <div class="heading">
+          <h1 id="heading">Timeline</h1>
+          <span id="count"></span>
+          <div id="tools">
+            <select id="mode" aria-label="Search method">
+              <option value="keyword">Keyword</option>
+              <option value="semantic">Semantic</option>
+            </select>
+            <button id="filtersButton" class="border" aria-expanded="false">
+              <i data-icon="sliders-horizontal"></i>Filters
+            </button>
+          </div>
+        </div>
+        <div id="filters" hidden>
+          <label>From<input type="datetime-local" id="from" /></label>
+          <label>Through<input type="datetime-local" id="to" /></label>
+          <label>Application<select id="apps"></select></label>
+          <label>Session<select id="sessions"></select></label>
+          <button id="reset">Reset</button>
+        </div>
+        <div id="empty"></div>
+        <div id="results" hidden>
+          <div class="rail"><div id="list"></div></div>
+          <article id="detail"></article>
+        </div>
+      </section>
+      <section id="ask" class="page" hidden>
+        <div class="heading">
+          <h1>Ask Rewind</h1>
+          <small><i data-icon="lock-keyhole"></i>On-device · Qwen3 0.6B</small>
+        </div>
+        <div id="conversation"></div>
+        <form id="questionBox">
+          <textarea
+            id="question"
+            aria-label="Ask a question"
+            rows="2"
+            maxlength="400"
+            placeholder="Ask about your saved moments…"
+          ></textarea
+          ><button class="primary" id="send" aria-label="Ask Rewind">
+            <i data-icon="arrow-up"></i>
+          </button>
+        </form>
+        <p class="hint" id="askHint">
+          Answers use up to five saved moments. Check the sources for accuracy.
+        </p>
+      </section>
+      <section id="settings" class="page" hidden>
+        <div class="heading">
+          <h1>Settings</h1>
+          <small>On this Mac</small>
+        </div>
+        <div class="scroll">
+          <form id="preferences">
+            <h2>Recording</h2>
+            <p>
+              Only selected foreground windows are eligible. Locking or sleeping
+              ends the session. Recording waits after two minutes of inactivity.
+            </p>
+            <div class="pair">
+              <label
+                >Interval in seconds<input
+                  type="number"
+                  min="5"
+                  max="300"
+                  name="seconds"
+                  required
+              /></label>
+              <label
+                >Image quality<select name="quality">
+                  <option value="0.5">Compact</option>
+                  <option value="0.72">Balanced</option>
+                  <option value="0.9">High</option>
+                </select></label
+              >
+            </div>
+            <label class="check"
+              ><input type="checkbox" name="battery" />Double the interval on
+              battery power</label
+            >
+            <label
+              >Additional exclusions<textarea
+                name="exclude"
+                rows="2"
+                maxlength="1000"
+                placeholder="Client names, document titles, domains…"
+              ></textarea>
+            </label>
+            <p>
+              Separate terms with commas. Matches in app names, titles or
+              recognized text are skipped. OCR can miss sensitive details.
+              Browsers and password managers are excluded.
+            </p>
+            <h2>Storage and local AI</h2>
+            <div class="pair">
+              <label
+                >Keep moments for (days)<input
+                  type="number"
+                  min="1"
+                  max="365"
+                  name="days"
+                  required
+              /></label>
+              <label
+                >Storage limit (GB)<input
+                  type="number"
+                  name="gigabytes"
+                  min="1"
+                  max="100"
+                  required
+              /></label>
+              <label
+                >Answer CPU threads<input
+                  type="number"
+                  name="threads"
+                  min="1"
+                  max="4"
+                  required
+              /></label>
+            </div>
+            <p>
+              Oldest moments expire first, including bookmarks. Qwen3 and MiniLM
+              run locally and unload after each request.
+            </p>
+            <button class="primary">Save changes</button>
+            <span class="hint">Saving ends the current session.</span>
+          </form>
+          <section class="danger">
+            <h2>Delete history</h2>
+            <p>
+              Deletes images, recognized text, embeddings and bookmarks. Other
+              copies such as system backups may remain.
+            </p>
+            <div class="pair">
+              <label>From<input type="datetime-local" id="deleteFrom" /></label
+              ><label
+                >Through<input type="datetime-local" id="deleteTo"
+              /></label>
+            </div>
+            <button class="border red" id="deletePeriod">Delete period…</button
+            ><button class="red" id="deleteAll">Delete all moments…</button>
+          </section>
+        </div>
+      </section>
+    </main>
+    <dialog id="picker">
+      <button class="icon close" aria-label="Close" id="close">
+        <i data-icon="x"></i>
+      </button>
+      <h2>Choose windows</h2>
+      <p>
+        Approve individual document or code windows for this session. Only the
+        front window is sampled, while its title and owner match.
+      </p>
+      <div id="choices"></div>
+      <p>
+        Use only authorized windows without sensitive material. Automated
+        exclusions can miss content. Browsers are unavailable.
+      </p>
+      <div class="actions">
+        <small>⌘ ⇧ F8 &nbsp; Stop anytime</small
+        ><button class="primary" id="start" disabled>Start recording</button>
+      </div>
+    </dialog>
+    <dialog id="zoom">
+      <button id="unzoom" class="close icon" aria-label="Close preview">
+        <i data-icon="x"></i></button
+      ><img alt="Full screenshot" />
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>
