@@ -48,6 +48,31 @@ async function main() {
     assert.match(r.text, expected);
     assert.equal(r.refs[0].id, id);
   }
+  let index = 0;
+  for (const message of [
+    "Please fix Safari fullscreen",
+    "I need the app to work on both screens",
+    "Fix everything in dark mode",
+  ]) {
+    v.add(
+      {
+        ...screen,
+        at: screen.at + ++index,
+        text: "Codex\n" + message + "\nAsk a follow-up",
+      },
+      image,
+    );
+    const result = await answer(
+      v,
+      jobs,
+      "What was my most recent AI prompt to codex",
+    );
+    assert.equal(result.refs[0].excerpt, message);
+    assert(result.text.includes("“" + message + "”"));
+  }
+  console.log(
+    "PASS full visible lines for three additional unlabelled prompts",
+  );
   v.close();
 }
 main().catch((e) => {

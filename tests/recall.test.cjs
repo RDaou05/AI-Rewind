@@ -146,3 +146,30 @@ test("general recent searches strip time modifiers, order by time and explain mo
   assert.equal(r.refs[0].id, id);
   assert.match(r.text, /related snapshots/);
 });
+
+test("a model fragment selects the complete visible message and cannot change its spelling", async (t) => {
+  const { add, v } = setup(t);
+  add(0, "Codex\nYou: Please fix Safari fullscreen\nAssistant: Done");
+  const r = await answer(
+    v,
+    { infer: async () => ": fullscreen." },
+    promptQuestion,
+  );
+  assert.match(r.text, /“Please fix Safari fullscreen”/);
+  assert.equal(r.refs[0].excerpt, "Please fix Safari fullscreen");
+});
+
+test("a model-added period does not obscure a matching unlabelled line", async (t) => {
+  const { add, v } = setup(t);
+  add(
+    0,
+    "Codex\nEarlier conversation title\nI need the app to work on both screens\nAsk a follow-up",
+  );
+  const r = await answer(
+    v,
+    { infer: async () => "I need the app to work on both screens." },
+    promptQuestion,
+  );
+  assert.equal(r.refs[0].excerpt, "I need the app to work on both screens");
+  assert.match(r.text, /possible prompt/);
+});

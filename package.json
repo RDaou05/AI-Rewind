@@ -1,7 +1,7 @@
 {
   "name": "ai-rewind",
   "productName": "AI Rewind",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "A private, searchable timeline of all your Mac displays",
   "main": "app/main.cjs",

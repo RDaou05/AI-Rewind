@@ -42,9 +42,26 @@ function quoted(text, evidence) {
     .replace(/^(?:user|possible request)?\s*[:：]\s*/i, "")
     .replace(/^["“]|["”]$/g, "");
   if (!copy || /^NONE[.!]?$/i.test(copy)) return false;
-  return normalize(evidence).toLowerCase().includes(copy.toLowerCase())
-    ? copy
-    : false;
+  const source = normalize(evidence);
+  for (const fragment of [copy, copy.replace(/[.!?]$/, "")]) {
+    if (!fragment) continue;
+    const start = source.toLowerCase().indexOf(fragment.toLowerCase());
+    if (start >= 0) return source.slice(start, start + fragment.length);
+  }
+  return false;
+}
+
+// A compact model can return only the last word. Use that as a pointer
+// into the OCR, never as the complete prompt. Ambiguous matches stay unquoted.
+function messageFor(fragment, candidate) {
+  if (!fragment || fragment.length < 3) return null;
+  const matching = candidate.body
+    .split("\n")
+    .filter((line) => quoted(fragment, line));
+  if (matching.length === 1) return matching[0];
+  if (matching.length === 0 && quoted(fragment, candidate.body))
+    return fragment;
+  return null;
 }
 
 async function extract(jobs, threads, task, evidence) {
@@ -187,7 +204,7 @@ async function recentPrompt(vault, jobs, question, filters, target) {
     if (refs.length < 3) refs.push(ref(row, body.slice(Math.max(0, pos - 40))));
     const candidate = promptEvidence(body, question);
     if (!candidate) continue;
-    const quote = candidate.conversation
+    const fragment = candidate.conversation
       ? await extract(
           jobs,
           vault.config.threads,
@@ -201,7 +218,8 @@ async function recentPrompt(vault, jobs, question, filters, target) {
           (candidate.labeled ? "User: " : "Possible request: ") +
             candidate.body,
         );
-    if (!quote || !quoted(quote, candidate.body) || quote.length < 3) {
+    const quote = messageFor(fragment, candidate);
+    if (!quote) {
       refs.splice(0, refs.length, ref(row, candidate.body));
       break;
     }
